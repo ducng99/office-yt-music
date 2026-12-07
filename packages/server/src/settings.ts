@@ -7,10 +7,13 @@ const DEFAULTS: Settings = {
     duplicateWindowHours: 4,
     voteWindowSeconds: 60,
     maxQueuedPerUser: 5,
-    blacklistSkipCount: 2
+    blacklistSkipCount: 2,
+    allowExplicit: true
 };
 
-const KEYS: Record<keyof Settings, string> = {
+type NumericSetting = Exclude<keyof Settings, "allowExplicit">;
+
+const NUMERIC_KEYS: Record<NumericSetting, string> = {
     skipThreshold: "skip_threshold",
     dailyVoteLimit: "daily_vote_limit",
     duplicateWindowHours: "duplicate_window_hours",
@@ -18,6 +21,8 @@ const KEYS: Record<keyof Settings, string> = {
     maxQueuedPerUser: "max_queued_per_user",
     blacklistSkipCount: "blacklist_skip_count"
 };
+
+const ALLOW_EXPLICIT_KEY = "allow_explicit";
 
 const CONTROLLER_TOKEN_KEY = "controller_token";
 
@@ -34,17 +39,21 @@ function writeValue(db: Database, key: string, value: string): void {
 
 export function getSettings(db: Database): Settings {
     const settings = { ...DEFAULTS };
-    for (const name of Object.keys(KEYS) as (keyof Settings)[]) {
-        const value = readValue(db, KEYS[name]);
+    for (const name of Object.keys(NUMERIC_KEYS) as NumericSetting[]) {
+        const value = readValue(db, NUMERIC_KEYS[name]);
         if (value !== null) {
             settings[name] = Number(value);
         }
+    }
+    const allowExplicit = readValue(db, ALLOW_EXPLICIT_KEY);
+    if (allowExplicit !== null) {
+        settings.allowExplicit = allowExplicit === "1";
     }
     return settings;
 }
 
 export function updateSettings(db: Database, changes: Partial<Settings>): Settings {
-    for (const name of Object.keys(KEYS) as (keyof Settings)[]) {
+    for (const name of Object.keys(NUMERIC_KEYS) as NumericSetting[]) {
         const value = changes[name];
         if (value === undefined) {
             continue;
@@ -52,7 +61,13 @@ export function updateSettings(db: Database, changes: Partial<Settings>): Settin
         if (!Number.isInteger(value) || value < 1 || value > 1000) {
             throw new SettingsError(`${name} must be a whole number between 1 and 1000`);
         }
-        writeValue(db, KEYS[name], String(value));
+        writeValue(db, NUMERIC_KEYS[name], String(value));
+    }
+    if (changes.allowExplicit !== undefined) {
+        if (typeof changes.allowExplicit !== "boolean") {
+            throw new SettingsError("allowExplicit must be true or false");
+        }
+        writeValue(db, ALLOW_EXPLICIT_KEY, changes.allowExplicit ? "1" : "0");
     }
     return getSettings(db);
 }

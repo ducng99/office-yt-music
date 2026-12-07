@@ -19,6 +19,7 @@ interface CurrentPlay {
     thumbnail: string;
     skipping: boolean;
     golden: boolean;
+    explicit: boolean;
     position: number;
     duration: number;
     isPaused: boolean;
@@ -36,6 +37,7 @@ interface QueueRow {
     status: QueueStatus;
     send_attempts: number;
     golden: number;
+    explicit: number;
 }
 
 function toQueueItem(row: QueueRow): QueueItem {
@@ -46,7 +48,8 @@ function toQueueItem(row: QueueRow): QueueItem {
         artist: row.artist,
         thumbnail: row.thumbnail,
         status: row.status,
-        golden: row.golden === 1
+        golden: row.golden === 1,
+        explicit: row.explicit === 1
     };
 }
 
@@ -81,10 +84,12 @@ export class MusicService {
 
         return {
             controllerOnline: this.controller.online,
+            allowExplicit: settings.allowExplicit,
             nowPlaying: current
                 ? {
                     playId: current.id,
                     golden: current.golden,
+                    explicit: current.explicit,
                     videoId: current.videoId,
                     title: current.title,
                     artist: current.artist,
@@ -147,7 +152,14 @@ export class MusicService {
                 current.thumbnail = report.thumbnail;
                 this.db.query("UPDATE plays SET title = ?, artist = ?, thumbnail = ? WHERE id = ?").run(report.title, report.artist, report.thumbnail, current.id);
             }
+            if (report.explicit && !current.explicit) {
+                current.explicit = true;
+                this.db.query("UPDATE plays SET explicit = 1 WHERE id = ?").run(current.id);
+            }
             this.notifyChanged();
+            if (this.isExplicitBlocked(current.explicit)) {
+                await this.autoSkip("Explicit");
+            }
             return;
         }
 
@@ -155,7 +167,9 @@ export class MusicService {
         this.reconcileSentItem(report.videoId);
         this.notifyChanged();
         if (this.isBlacklisted(report.videoId)) {
-            await this.skipBlacklisted();
+            await this.autoSkip("Blacklist");
+        } else if (this.isExplicitBlocked(report.explicit)) {
+            await this.autoSkip("Explicit");
         }
         await this.pushNextIfNeeded();
     }
@@ -295,13 +309,16 @@ export class MusicService {
         if (!track) {
             throw new MusicError("Couldn't find that song");
         }
+        if (this.isExplicitBlocked(track.explicit)) {
+            throw new MusicError("Explicit songs are not allowed");
+        }
 
         this.assertNotDuplicate(videoId);
         this.assertUnderQueueLimit(userId);
 
-        const row = this.db.query<QueueRow, [number, string, string, string, string, number]>(
-            "INSERT INTO queue_items (user_id, video_id, title, artist, thumbnail, created_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING *"
-        ).get(userId, videoId, track.title, track.artist, track.thumbnail, this.clock());
+        const row = this.db.query<QueueRow, [number, string, string, string, string, number, number]>(
+            "INSERT INTO queue_items (user_id, video_id, title, artist, thumbnail, explicit, created_at) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING *"
+        ).get(userId, videoId, track.title, track.artist, track.thumbnail, track.explicit ? 1 : 0, this.clock());
 
         if (!row) {
             throw new MusicError("Failed to add song");
@@ -423,9 +440,38 @@ export class MusicService {
         }
         this.notifyChanged();
         if (this.currentPlay?.videoId === videoId) {
-            await this.skipBlacklisted();
+            await this.autoSkip("Blacklist");
         }
         return this.listBlacklist();
+    }
+
+    async enforceExplicitSetting(): Promise<void> {
+        if (getSettings(this.db).allowExplicit) {
+            this.notifyChanged();
+            return;
+        }
+
+        const items = this.db.query<QueueRow, []>("SELECT * FROM queue_items WHERE explicit = 1 AND status IN ('pending', 'sent')").all();
+        for (const item of items) {
+            this.setQueueStatus(item.id, "removed");
+            if (item.status === "sent") {
+                try {
+                    await this.controller.send({ type: "removeFromQueue", videoId: item.video_id });
+                } catch (error) {
+                    console.error("Remove from player queue failed:", error);
+                }
+            }
+        }
+        this.notifyChanged();
+
+        if (this.currentPlay?.explicit) {
+            await this.autoSkip("Explicit");
+        }
+        await this.pushNextIfNeeded();
+    }
+
+    private isExplicitBlocked(explicit: boolean): boolean {
+        return explicit && !getSettings(this.db).allowExplicit;
     }
 
     removeFromBlacklist(videoId: string): BlacklistEntry[] {
@@ -462,7 +508,7 @@ export class MusicService {
         }
     }
 
-    private async skipBlacklisted(): Promise<void> {
+    private async autoSkip(reason: string): Promise<void> {
         const current = this.currentPlay;
         if (!current || current.skipping) {
             return;
@@ -472,7 +518,7 @@ export class MusicService {
             await this.controller.send({ type: "skip" });
         } catch (error) {
             current.skipping = false;
-            console.error("Blacklist skip failed:", error);
+            console.error(`${reason} skip failed:`, error);
         }
         this.notifyChanged();
     }
@@ -485,9 +531,9 @@ export class MusicService {
         const goldenItem = this.db.query("SELECT 1 FROM queue_items WHERE status = 'sent' AND video_id = ? AND golden = 1").get(report.videoId);
         const golden = goldenItem !== null;
 
-        const row = this.db.query<{ id: number }, [string, string, string, string, number, number]>(
-            "INSERT INTO plays (video_id, title, artist, thumbnail, started_at, golden) VALUES (?, ?, ?, ?, ?, ?) RETURNING id"
-        ).get(report.videoId, report.title, report.artist, report.thumbnail, now, golden ? 1 : 0);
+        const row = this.db.query<{ id: number }, [string, string, string, string, number, number, number]>(
+            "INSERT INTO plays (video_id, title, artist, thumbnail, started_at, golden, explicit) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id"
+        ).get(report.videoId, report.title, report.artist, report.thumbnail, now, golden ? 1 : 0, report.explicit ? 1 : 0);
 
         if (!row) {
             throw new Error("Failed to record play");
@@ -501,6 +547,7 @@ export class MusicService {
             thumbnail: report.thumbnail,
             skipping: false,
             golden,
+            explicit: report.explicit === true,
             position: report.position,
             duration: report.duration,
             isPaused: report.isPaused,

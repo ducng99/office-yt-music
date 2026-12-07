@@ -10,7 +10,9 @@ interface SettingsResponse {
     controllerOnline: boolean;
 }
 
-const FIELDS: { key: keyof Settings; label: string; help: string }[] = [
+type NumericSetting = Exclude<keyof Settings, "allowExplicit">;
+
+const FIELDS: { key: NumericSetting; label: string; help: string }[] = [
     { key: "skipThreshold", label: "Votes needed to skip", help: "A song is skipped once this many people vote." },
     { key: "dailyVoteLimit", label: "Skip votes per person per day", help: "Resets at midnight NZ time." },
     { key: "voteWindowSeconds", label: "Skip voting window (seconds)", help: "Votes to skip are only accepted during this many seconds (real time, regardless of seeking or pausing) after a song starts." },
@@ -25,11 +27,15 @@ export default function AdminSettings() {
     const [error, setError] = createSignal("");
     const [success, setSuccess] = createSignal("");
 
-    const value = (key: keyof Settings) => draft()[key] ?? data()?.settings[key] ?? "";
+    const value = (key: NumericSetting) => draft()[key] ?? data()?.settings[key] ?? "";
+    const allowExplicit = () => draft().allowExplicit ?? data()?.settings.allowExplicit ?? true;
     const controllerOnline = () => musicState()?.controllerOnline ?? data()?.controllerOnline ?? false;
 
     async function save(event: SubmitEvent) {
         event.preventDefault();
+        if (draft().allowExplicit === false && !confirm("Block explicit songs? Explicit songs in the queue will be removed and an explicit song playing now will be skipped.")) {
+            return;
+        }
         setError("");
         setSuccess("");
         try {
@@ -132,6 +138,17 @@ export default function AdminSettings() {
                         </div>
                     )}
                 </For>
+                <div class="field">
+                    <label class="row">
+                        <input
+                            type="checkbox"
+                            checked={allowExplicit()}
+                            onChange={(event) => setDraft({ ...draft(), allowExplicit: event.currentTarget.checked })}
+                        />
+                        Allow explicit songs
+                    </label>
+                    <span class="muted" style={{ "font-size": "13px" }}>When off, explicit songs can't be added and are automatically skipped if YouTube Music plays them. Only songs YouTube Music marks as explicit are detected.</span>
+                </div>
                 <div>
                     <button class="button primary" type="submit" disabled={Object.keys(draft()).length === 0}>Save</button>
                 </div>

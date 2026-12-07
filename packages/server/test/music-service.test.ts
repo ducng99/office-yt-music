@@ -11,6 +11,7 @@ class FakeController implements Controller {
     online = true;
     commands: ControllerCommand[] = [];
     failNext = false;
+    explicitIds = new Set<string>();
 
     async send(command: ControllerCommand): Promise<SearchResult[]> {
         this.commands.push(command);
@@ -19,7 +20,7 @@ class FakeController implements Controller {
             throw new Error("boom");
         }
         if (command.type === "lookup") {
-            return [{ videoId: command.videoId, title: `Song ${command.videoId}`, artist: "Artist", thumbnail: "", album: "", durationText: "3:00" }];
+            return [{ videoId: command.videoId, title: `Song ${command.videoId}`, artist: "Artist", thumbnail: "", album: "", durationText: "3:00", explicit: this.explicitIds.has(command.videoId) }];
         }
         return [];
     }
@@ -33,8 +34,8 @@ function videoId(n: number): string {
     return `video${String(n).padStart(6, "0")}`;
 }
 
-function report(id: string): PlayerReport {
-    return { videoId: id, title: `Song ${id}`, artist: "Artist", thumbnail: "", position: 0, duration: 180, isPaused: false };
+function report(id: string, explicit = false): PlayerReport {
+    return { videoId: id, title: `Song ${id}`, artist: "Artist", thumbnail: "", position: 0, duration: 180, isPaused: false, explicit };
 }
 
 function member(userId: number): SessionUser {
@@ -460,5 +461,59 @@ describe("blacklist", () => {
 
         service.removeFromBlacklist(videoId(5));
         expect(service.listBlacklist()).toHaveLength(0);
+    });
+});
+
+describe("explicit songs", () => {
+    test("allowed by default and marked explicit", async () => {
+        controller.explicitIds.add(videoId(1));
+        const item = await service.addToQueue(userIds[0], videoId(1));
+        expect(item.explicit).toBe(true);
+
+        await service.handlePlayerReport(report(videoId(2), true));
+        expect(service.publicState().nowPlaying?.explicit).toBe(true);
+        expect(controller.commandTypes()).not.toContain("skip");
+    });
+
+    test("rejects adding explicit songs when not allowed", async () => {
+        updateSettings(db, { allowExplicit: false });
+        controller.explicitIds.add(videoId(1));
+        await expect(service.addToQueue(userIds[0], videoId(1))).rejects.toThrow("Explicit");
+        await service.addToQueue(userIds[0], videoId(2));
+    });
+
+    test("auto-skips an explicit song when not allowed", async () => {
+        updateSettings(db, { allowExplicit: false });
+        await service.handlePlayerReport(report(videoId(1), true));
+        expect(controller.commandTypes()).toEqual(["skip"]);
+    });
+
+    test("auto-skips when the explicit flag arrives after the song starts", async () => {
+        updateSettings(db, { allowExplicit: false });
+        await service.handlePlayerReport(report(videoId(1)));
+        expect(controller.commandTypes()).not.toContain("skip");
+        await service.handlePlayerReport(report(videoId(1), true));
+        expect(controller.commandTypes()).toEqual(["skip"]);
+    });
+
+    test("turning the setting off removes queued explicit songs and skips the current one", async () => {
+        controller.explicitIds.add(videoId(2));
+        await service.handlePlayerReport(report(videoId(1), true));
+        await service.addToQueue(userIds[0], videoId(2));
+        await service.addToQueue(userIds[0], videoId(3));
+        controller.commands = [];
+
+        updateSettings(db, { allowExplicit: false });
+        await service.enforceExplicitSetting();
+
+        expect(service.publicState().queue.map((item) => item.videoId)).toEqual([videoId(3)]);
+        expect(controller.commandTypes()).toContain("removeFromQueue");
+        expect(controller.commandTypes()).toContain("skip");
+    });
+
+    test("setting is stored as a boolean", () => {
+        expect(updateSettings(db, { allowExplicit: false }).allowExplicit).toBe(false);
+        expect(updateSettings(db, { allowExplicit: true }).allowExplicit).toBe(true);
+        expect(() => updateSettings(db, { allowExplicit: 1 as unknown as boolean })).toThrow();
     });
 });

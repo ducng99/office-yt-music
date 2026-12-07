@@ -83,6 +83,10 @@ const MIGRATIONS: string[] = [
         thumbnail TEXT NOT NULL,
         created_at INTEGER NOT NULL
     );
+    `,
+    `
+    ALTER TABLE plays ADD COLUMN explicit INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE queue_items ADD COLUMN explicit INTEGER NOT NULL DEFAULT 0;
     `
 ];
 

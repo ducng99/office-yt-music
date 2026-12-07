@@ -332,6 +332,23 @@ img {
     color: var(--text-muted);
 }
 
+.explicit-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 14px;
+    height: 14px;
+    margin-right: 6px;
+    border-radius: 2px;
+    background: var(--text-muted);
+    color: var(--surface);
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 1;
+    vertical-align: 1px;
+}
+
 .status-dot {
     display: inline-block;
     width: 8px;

@@ -55,7 +55,7 @@ export function adminRoutes({ db, service, hub }: AppContext) {
                 requireAdmin(db, request);
                 const body = await readJson<Partial<Settings>>(request);
                 const settings = updateSettings(db, body);
-                service.notifyChanged();
+                await service.enforceExplicitSetting();
                 return json({ settings, controllerToken: getControllerToken(db), controllerOnline: hub.online });
             }
         },

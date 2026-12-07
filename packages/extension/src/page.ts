@@ -129,6 +129,13 @@ function fallbackThumbnail(videoId: string): string {
     return `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
 }
 
+function hasExplicitBadge(badges: Json): boolean {
+    if (!Array.isArray(badges)) {
+        return false;
+    }
+    return badges.some((badge) => badge?.musicInlineBadgeRenderer?.icon?.iconType === "MUSIC_EXPLICIT_BADGE");
+}
+
 function splitByline(text: string): { artist: string; album: string; durationText: string } {
     const parts = text.split(" • ").map((part) => part.trim()).filter(Boolean);
     if (parts[0] === "Song" || parts[0] === "Video") {
@@ -158,7 +165,9 @@ function parseSearchItem(item: Json): SearchResult | null {
     const { artist, album, durationText } = splitByline(byline);
     const thumbnail = bestThumbnail(item.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails) || fallbackThumbnail(videoId);
 
-    return { videoId, title, artist, album, durationText, thumbnail };
+    const explicit = hasExplicitBadge(item.badges);
+
+    return { videoId, title, artist, album, durationText, thumbnail, explicit };
 }
 
 function parseQueueRenderer(renderer: Json): SearchResult | null {
@@ -173,7 +182,8 @@ function parseQueueRenderer(renderer: Json): SearchResult | null {
         artist,
         album,
         durationText: runsText(renderer.lengthText?.runs),
-        thumbnail: bestThumbnail(renderer.thumbnail?.thumbnails) || fallbackThumbnail(videoId)
+        thumbnail: bestThumbnail(renderer.thumbnail?.thumbnails) || fallbackThumbnail(videoId),
+        explicit: hasExplicitBadge(renderer.badges)
     };
 }
 
@@ -293,6 +303,16 @@ function isIdle(): boolean {
     return player.getPlayerState() === PLAYER_STATE_ENDED;
 }
 
+function isCurrentExplicit(videoId: string): boolean {
+    try {
+        const items = getQueue().store.getState().queue.items;
+        const selected = items.map(queueItemRenderer).find((renderer) => renderer?.selected === true && renderer?.videoId === videoId);
+        return hasExplicitBadge(selected?.badges);
+    } catch {
+        return false;
+    }
+}
+
 function readPlayer(): PlayerReport | null {
     const player = getPlayer();
     const data = player?.getVideoData();
@@ -311,7 +331,8 @@ function readPlayer(): PlayerReport | null {
         thumbnail: artwork.length > 0 ? artwork[artwork.length - 1].src : fallbackThumbnail(data.video_id),
         position: Math.round(player.getCurrentTime() || 0),
         duration: Math.round(player.getDuration() || 0),
-        isPaused: player.getPlayerState() === PLAYER_STATE_PAUSED
+        isPaused: player.getPlayerState() === PLAYER_STATE_PAUSED,
+        explicit: isCurrentExplicit(data.video_id)
     };
 }
 
@@ -366,6 +387,7 @@ function report(force: boolean): void {
     const changed = !lastReport
         || lastReport.videoId !== current.videoId
         || lastReport.isPaused !== current.isPaused
+        || lastReport.explicit !== current.explicit
         || lastReport.title !== current.title
         || lastReport.artist !== current.artist
         || lastReport.thumbnail !== current.thumbnail;

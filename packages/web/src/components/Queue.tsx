@@ -3,6 +3,7 @@ import type { PersonalState, QueueItem } from "@office-music/shared";
 import { api, errorMessage } from "~/lib/api";
 import { musicState, personal, refreshPersonal, setPersonal, user } from "~/lib/session";
 import { StarIcon, XIcon } from "./Icons";
+import ExplicitBadge from "./ExplicitBadge";
 
 export default function Queue() {
     const [error, setError] = createSignal("");
@@ -59,7 +60,7 @@ export default function Queue() {
                                 <img class="track-thumb" src={item.thumbnail} alt="" loading="lazy" />
                                 <div class="track-text">
                                     <div class="title">{item.title}</div>
-                                    <div class="subtitle">{item.artist}</div>
+                                    <div class="subtitle"><ExplicitBadge explicit={item.explicit} />{item.artist}</div>
                                 </div>
                                 <Show when={item.status === "sent"}>
                                     <span class="badge">Next</span>

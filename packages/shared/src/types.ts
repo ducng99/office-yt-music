@@ -8,6 +8,7 @@ export interface Track {
 export interface SearchResult extends Track {
     album: string;
     durationText: string;
+    explicit: boolean;
 }
 
 export type QueueStatus = "pending" | "sent" | "played" | "removed";
@@ -16,11 +17,13 @@ export interface QueueItem extends Track {
     id: number;
     status: QueueStatus;
     golden: boolean;
+    explicit: boolean;
 }
 
 export interface NowPlaying extends Track {
     playId: number;
     golden: boolean;
+    explicit: boolean;
     position: number;
     duration: number;
     isPaused: boolean;
@@ -36,6 +39,7 @@ export interface VoteState {
 
 export interface PublicState {
     controllerOnline: boolean;
+    allowExplicit: boolean;
     nowPlaying: NowPlaying | null;
     votes: VoteState;
     queue: QueueItem[];
@@ -67,6 +71,7 @@ export interface Settings {
     voteWindowSeconds: number;
     maxQueuedPerUser: number;
     blacklistSkipCount: number;
+    allowExplicit: boolean;
 }
 
 export interface BlacklistEntry extends Track {

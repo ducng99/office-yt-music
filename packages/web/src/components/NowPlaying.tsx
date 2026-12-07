@@ -3,6 +3,7 @@ import { formatTime } from "~/lib/format";
 import { livePosition } from "~/lib/player";
 import { musicState, receivedAt } from "~/lib/session";
 import { MusicIcon, WifiOffIcon } from "./Icons";
+import ExplicitBadge from "./ExplicitBadge";
 
 export default function NowPlaying() {
     const [now, setNow] = createSignal(Date.now());
@@ -43,6 +44,7 @@ export default function NowPlaying() {
                                         <div>
                                             <h1 class="track-title">{track().title}</h1>
                                             <p class="track-artist">
+                                                <ExplicitBadge explicit={track().explicit} />
                                                 {track().artist}
                                                 <Show when={track().isPaused}> &middot; Paused</Show>
                                             </p>

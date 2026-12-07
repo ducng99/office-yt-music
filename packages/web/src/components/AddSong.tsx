@@ -3,6 +3,7 @@ import type { QueueItem, SearchResult } from "@office-music/shared";
 import { api, errorMessage } from "~/lib/api";
 import { musicState, refreshPersonal } from "~/lib/session";
 import { PlusIcon, SearchIcon } from "./Icons";
+import ExplicitBadge from "./ExplicitBadge";
 
 export default function AddSong() {
     const [query, setQuery] = createSignal("");
@@ -13,6 +14,7 @@ export default function AddSong() {
     const [success, setSuccess] = createSignal("");
 
     const offline = () => musicState()?.controllerOnline === false;
+    const blocked = (result: SearchResult) => result.explicit && musicState()?.allowExplicit === false;
 
     async function search(event: SubmitEvent) {
         event.preventDefault();
@@ -88,13 +90,15 @@ export default function AddSong() {
                                         <div class="track-text">
                                             <div class="title">{result.title}</div>
                                             <div class="subtitle">
+                                                <ExplicitBadge explicit={result.explicit} />
                                                 {[result.artist, result.album, result.durationText].filter(Boolean).join(" · ")}
                                             </div>
                                         </div>
                                         <button
                                             class="button small"
                                             type="button"
-                                            disabled={addingId() !== null}
+                                            disabled={addingId() !== null || blocked(result)}
+                                            title={blocked(result) ? "Explicit songs are not allowed" : undefined}
                                             onClick={() => add(result)}
                                         >
                                             <Show when={addingId() === result.videoId} fallback={<PlusIcon size={14} />}>

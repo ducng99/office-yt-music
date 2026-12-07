@@ -4,6 +4,7 @@ export interface PlayerReport extends Track {
     position: number;
     duration: number;
     isPaused: boolean;
+    explicit: boolean;
 }
 
 export type ControllerCommand =
